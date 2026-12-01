@@ -29,7 +29,7 @@ src/
   rotas.ts               endpoints REST
   db/repositorio.ts      interface do repositório e tipos das linhas
   db/postgres.ts         pool, CREATE TABLE e SQL escrito à mão (pg)
-  notificadores/         Notificador (interface), LogNotificador, TelegramNotificador (stub), fábrica
+  notificadores/         Notificador (interface), LogNotificador, TelegramNotificador, fábrica
 tests/                   Vitest (payload, alerta, processador, notificadores, mqtt, config, api, repositório)
   apoio/                 repositório em memória, log em memória, relógio falso
 tools/
@@ -218,27 +218,15 @@ O estado é reconstruído do banco quando a API reinicia. Assim, um restart no m
 
 ---
 
-## Plugar o TelegramNotificador (para as notificações)
+## TelegramNotificador
 
-Arquivo: [src/notificadores/telegram-notificador.ts](src/notificadores/telegram-notificador.ts). O `TODO` no método `notificar` já traz um exemplo completo com o `fetch` nativo do Node.
+Arquivo: [src/notificadores/telegram-notificador.ts](src/notificadores/telegram-notificador.ts). Ativado com `NOTIFICADOR=telegram` no `.env`, junto com `TELEGRAM_BOT_TOKEN` e `TELEGRAM_CHAT_ID` (como obtê-los: [MANUAL.md, seção 4.5](MANUAL.md)).
 
-**O que já está pronto**
-- O construtor lê `TELEGRAM_BOT_TOKEN` e `TELEGRAM_CHAT_ID` e **impede a API de subir** se algum faltar.
-- O texto da mensagem já vem pronto de `formatarMensagem(evento)`, em [notificador.ts](src/notificadores/notificador.ts).
-- A seleção é feita por `NOTIFICADOR=telegram` no `.env`, pela fábrica `criarNotificador` em [index.ts](src/notificadores/index.ts). Nada mais precisa mudar no resto do código.
-- O `fetch` e o `AbortSignal.timeout` são nativos do Node 24, então não é preciso instalar nenhum pacote.
-
-**O que falta:** fazer o `POST https://api.telegram.org/bot<TOKEN>/sendMessage` com `{"chat_id": ..., "text": ...}` e remover o `throw new NaoImplementadoError(...)`.
-
-**Regras do contrato `Notificador.notificar(evento): Promise<void>`**
-1. **Em caso de falha, rejeite (lance o erro).** Não retorne `false` e não engula o erro.
-   - O processador captura a rejeição, grava `eventos_alerta.notificado = false` com o motivo em `erro_notificacao` e loga `notificacao_falhou`.
-   - A leitura já foi gravada antes, então uma falha aqui nunca a perde.
-2. **Use timeout** (`signal: AbortSignal.timeout(this.timeoutMs)`, 10 s). As notificações saem numa fila, uma por vez, e uma chamada travada atrasa as próximas. Como rede de segurança, o processador desiste de uma notificação depois de 30 s.
-3. **Não vaze o token.** A URL contém o token, e a mensagem (ou a causa) do erro do `fetch` pode conter a URL. Relance com uma mensagem própria, como mostra o exemplo do TODO; o texto do erro vai para o log e para o banco. O token fica num campo privado (`#token`) para não aparecer se alguém logar o objeto.
-4. **Retentativa e cooldown** não são responsabilidade do notificador: a API já cuida disso.
-
-`evento` é um objeto simples: `{ id, dispositivo, comodo, tipo, leitura, criadoEm }`, com `tipo` = `INICIO_VAZAMENTO` | `LEMBRETE` | `NORMALIZADO` e `criadoEm` como `Date`.
+- Envia `POST https://api.telegram.org/bot<TOKEN>/sendMessage` com `{ chat_id, text }`, usando o `fetch` nativo do Node, com timeout de 10 s.
+- Só entrega ao `TELEGRAM_CHAT_ID` configurado.
+- Em falha, a promise **rejeita**: o processador grava `eventos_alerta.notificado = false` com o motivo em `erro_notificacao` e loga `notificacao_falhou`. A leitura já foi gravada antes, então nunca se perde.
+- O token fica num campo privado (`#token`) e nunca aparece em erros, logs ou no banco: o erro do `fetch` é reescrito sem a URL, que contém o token.
+- Retentativa e cooldown não são do notificador: a API já cuida disso.
 
 **Como testar**
 ```bash
@@ -246,11 +234,7 @@ Arquivo: [src/notificadores/telegram-notificador.ts](src/notificadores/telegram-
 npm run simulador -- sequencia --intervalo 1
 curl http://localhost:8000/eventos      # "notificado": true e "erro_notificacao": null
 ```
-Para um teste unitário sem rede, troque o `fetch` global com o Vitest:
-```ts
-vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ ok: true }))));
-```
-Veja os testes existentes em [tests/notificadores.test.ts](tests/notificadores.test.ts) e [tests/processador.test.ts](tests/processador.test.ts).
+Os testes unitários (sem rede) trocam o `fetch` global com `vi.stubGlobal`; veja [tests/telegram-notificador.test.ts](tests/telegram-notificador.test.ts).
 
 ---
 
@@ -296,8 +280,8 @@ npx vitest run tests/alerta.test.ts   # um arquivo só
 | `payload.test.ts` | Os payloads válidos e cada tipo de inválido do contrato, mais os formatos de data e a extração do cômodo do tópico. |
 | `alerta.test.ts` | A máquina de estados e o cooldown com o tempo simulado (sem `sleep`), além de `definirEstado` e `restaurar`. |
 | `processador.test.ts` | O isolamento de falhas: notificador que falha, trava ou demora; banco fora do ar; restart; a fila de notificações. |
-| `notificadores.test.ts` | O texto das mensagens, o LogNotificador, o stub do Telegram e a fábrica. |
-| `mqtt.test.ts` | O consumidor com um cliente MQTT falso: PUBACK só depois do processamento, reassinatura, backoff e logs de recusa. |
+| `notificadores.test.ts` | O texto das mensagens, o LogNotificador, a criação do TelegramNotificador (configuração e segredo) e a fábrica. |
+| `telegram-notificador.test.ts` | O envio ao Telegram com `fetch` simulado: POST, timeout, recusas, resposta inválida e token fora das mensagens de erro. || `mqtt.test.ts` | O consumidor com um cliente MQTT falso: PUBACK só depois do processamento, reassinatura, backoff e logs de recusa. |
 | `config.test.ts` | As variáveis obrigatórias, os padrões, a `DATABASE_URL` da versão Python e o próprio `.env.example`. |
 | `api.test.ts` | Os endpoints com `inject` do Fastify, os 422/404/500 e o `/docs`. |
 | `repositorio.test.ts` | O contrato do repositório: roda contra a implementação em memória e, com `TEST_DATABASE_URL`, também contra o Postgres. |
@@ -431,4 +415,4 @@ Uma comparação automática passou 99 payloads pelos dois validadores: 97 deram
 | `mosquitto.conf` | ✅ validado num Mosquitto 2.1.2 real: autenticação, persistência e QoS 0 guardado com a API fora |
 | `docker-compose.yml`, `Dockerfile`, `entrypoint.sh` | 🟡 prontos, mas escritos numa máquina sem Docker. Os passos do Dockerfile foram reproduzidos localmente. Falta rodar `npm run teste:integrado` numa máquina com Docker. |
 | SQL do PostgreSQL | 🟡 DDL idêntico ao da versão Python. Falta rodar a suíte de contrato contra um Postgres real (`TEST_DATABASE_URL`). |
-| Notificador Telegram | 🟡 interface pronta; o envio será implementado pelo colega das notificações |
+| Notificador Telegram | ✅ pronto e validado com um bot real: envio por HTTP POST (`fetch`), com testes em `tests/telegram-notificador.test.ts`. |

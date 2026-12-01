@@ -6,7 +6,6 @@ import {
   criarNotificador,
   formatarMensagem,
   LogNotificador,
-  NaoImplementadoError,
   TelegramNotificador,
   type EventoNotificacao,
 } from '../src/notificadores/index.js';
@@ -47,7 +46,7 @@ describe('LogNotificador', () => {
   });
 });
 
-describe('TelegramNotificador (stub)', () => {
+describe('TelegramNotificador', () => {
   it('falha na criação (startup) se faltar o token ou o chat_id', () => {
     vi.stubEnv('TELEGRAM_BOT_TOKEN', '');
     vi.stubEnv('TELEGRAM_CHAT_ID', '');
@@ -67,14 +66,6 @@ describe('TelegramNotificador (stub)', () => {
     const notificador = new TelegramNotificador({ token: '123:token-secreto', chatId: '42' });
     expect(JSON.stringify(notificador)).not.toContain('token-secreto');
     expect(inspect(notificador, { showHidden: true })).not.toContain('token-secreto');
-  });
-
-  it('notificar rejeita com "não implementado", sem o token na mensagem', async () => {
-    const notificador = new TelegramNotificador({ token: '123:token-secreto', chatId: '42' });
-    const erro = await notificador.notificar(EVENTO).catch((e: unknown) => e);
-    expect(erro).toBeInstanceOf(NaoImplementadoError);
-    expect((erro as Error).message).toContain('não implementado');
-    expect((erro as Error).message).not.toContain('token-secreto');
   });
 });
 

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { MaquinaAlerta } from '../src/alerta.js';
 import { TelegramNotificador, type EventoNotificacao, type Notificador } from '../src/notificadores/index.js';
@@ -208,15 +208,20 @@ describe('Processador: alertas e isolamento de falhas', () => {
     expect(notificador.eventos.map((e) => e.tipo)).toEqual(['LEMBRETE', 'NORMALIZADO']);
   });
 
-  it('o stub do Telegram registra o erro sem perder a leitura (e sem vazar o token)', async () => {
+  it('o TelegramNotificador registra o erro sem perder a leitura (e sem vazar o token)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ ok: false, description: 'Unauthorized' }), { status: 401 })),
+    );
     const { processador, repositorio } = montar(new TelegramNotificador({ token: '123:token-secreto', chatId: '42' }));
     await processador.processarMensagem(TOPICO, payload('VAZAMENTO', 800));
     await processador.encerrar();
     expect(repositorio.leituras).toHaveLength(1);
     const [evento] = repositorio.eventos;
     expect(evento?.notificado).toBe(false);
-    expect(evento?.erro_notificacao).toMatch(/^NaoImplementadoError: TelegramNotificador ainda não implementado/);
+    expect(evento?.erro_notificacao).toBe('Error: Telegram recusou (HTTP 401): Unauthorized');
     expect(evento?.erro_notificacao).not.toContain('token-secreto');
+    vi.unstubAllGlobals();
   });
 
   it('um notificador lento não segura o recebimento de leituras', async () => {

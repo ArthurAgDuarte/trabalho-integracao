@@ -39,7 +39,7 @@ No servidor, Mosquitto, PostgreSQL e API rodam juntos pelo **Docker Compose**: u
 | API, banco, lógica de alerta, simulador e testes | ✅ pronto |
 | Docker Compose (Mosquitto + PostgreSQL + API) | ✅ pronto (falta o primeiro teste numa máquina com Docker: seção 4.6) |
 | Notificador de log (padrão) | ✅ pronto |
-| Notificador Telegram | 🟡 interface pronta; o envio está sendo implementado pelo colega das notificações |
+| Notificador Telegram | ✅ pronto |
 | Firmware do ESP32 | colega do firmware (há um exemplo de referência na seção 4.4) |
 
 ---
@@ -308,8 +308,6 @@ void loop() {
 
 ### 4.5 Telegram
 
-> O envio pelo Telegram está sendo implementado pelo colega das notificações. A parte de configuração abaixo já vale.
-
 **a) Criar o bot**
 1. No Telegram, procure **@BotFather** e envie `/newbot`.
 2. Escolha um nome (ex.: "Alerta Gás Casa") e um usuário terminado em `bot` (ex.: `alerta_gas_casa_bot`).
@@ -441,7 +439,6 @@ Para adicionar um cômodo, grave outro ESP32 com outro `DISPOSITIVO` e outro `TO
 | Trocou `POSTGRES_PASSWORD` e a API não conecta mais | o PostgreSQL só usa essa variável na primeira vez que cria o banco | troque a senha dentro do banco (`ALTER USER gas PASSWORD '...'` no `psql`) ou apague o volume (`docker compose down -v`, perde o histórico) |
 | Leituras não aparecem e o log mostra `invalido` | o ESP32 está fora do contrato | o campo `erro` diz qual: leitura como texto (`"742"`), `742.0`, status minúsculo, campo extra etc. |
 | Alarme toca, mas nada chega no Telegram | `NOTIFICADOR=log`, token ou chat_id errado, ou bot sem conversa iniciada | veja `/eventos`: o campo `erro_notificacao` diz o motivo. Envie uma mensagem ao bot antes (4.5 b). |
-| Erro `NaoImplementadoError` em `erro_notificacao` | o envio pelo Telegram ainda não foi implementado | use `NOTIFICADOR=log` até o colega concluir |
 | A API e a versão Python ficam se desconectando | as duas usam o mesmo `MQTT_CLIENT_ID` | rode só uma por vez |
 | Leituras aparecem duplicadas no histórico | reentrega do QoS 1 numa reconexão | é esperado e raro; não afeta os alertas |
 | Falso alarme logo ao ligar | sensor MQ ainda aquecendo | aguarde de 1 a 2 minutos, ou ignore as leituras desse período no firmware |

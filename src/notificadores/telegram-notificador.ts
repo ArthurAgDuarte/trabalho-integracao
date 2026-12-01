@@ -8,15 +8,24 @@ export interface OpcoesTelegram {
   timeoutMs?: number;
 }
 
-/** Lançado pelo stub enquanto o envio não for implementado. */
+/**
+ * @deprecated O envio já está implementado e o TelegramNotificador não lança mais este erro.
+ * A classe continua exportada só para não quebrar quem ainda a importa (ex.: src/notificadores/index.ts).
+ */
 export class NaoImplementadoError extends Error {
   override name = 'NaoImplementadoError';
 }
 
+/** Limite do texto de erro do Telegram que vai para o log e para eventos_alerta.erro_notificacao. */
+const MAX_DESCRICAO = 200;
+
 /**
  * Envia o alerta para um chat do Telegram. Ativado com NOTIFICADOR=telegram.
  *
- * STUB: o envio ainda não foi implementado (ver o TODO em notificar).
+ * - POST https://api.telegram.org/bot<TOKEN>/sendMessage com { chat_id, text }.
+ * - Só entrega ao TELEGRAM_CHAT_ID configurado (acesso restrito ao destino).
+ * - Em falha, a promise REJEITA (o processador grava o erro no banco e loga).
+ * - O token nunca aparece em mensagens de erro, em logs nem ao inspecionar o objeto.
  */
 export class TelegramNotificador implements Notificador {
   readonly chatId: string;
@@ -37,32 +46,26 @@ export class TelegramNotificador implements Notificador {
   async notificar(evento: EventoNotificacao): Promise<void> {
     const texto = formatarMensagem(evento);
 
-    // TODO(colega das notificações): implementar o envio e remover o throw no fim do método.
-    // Sugestão com o fetch nativo do Node (não precisa instalar nada):
-    //
-    //   let resposta: Response;
-    //   try {
-    //     resposta = await fetch(`https://api.telegram.org/bot${this.#token}/sendMessage`, {
-    //       method: 'POST',
-    //       headers: { 'content-type': 'application/json' },
-    //       body: JSON.stringify({ chat_id: this.chatId, text: texto }),
-    //       // Obrigatório: sem timeout, uma rede travada segura a fila de notificações.
-    //       signal: AbortSignal.timeout(this.timeoutMs), // = AbortSignal.timeout(10000) com o padrão de 10 s
-    //     });
-    //   } catch (erro) {
-    //     // NÃO repasse a mensagem nem a causa do erro original: elas podem conter a URL, e a URL
-    //     // contém o TOKEN. O texto do erro vai para o log e para eventos_alerta.erro_notificacao.
-    //     throw new Error(`Falha ao enviar ao Telegram: ${(erro as Error).name}`);
-    //   }
-    //   const corpo = (await resposta.json().catch(() => ({}))) as { ok?: boolean; description?: string };
-    //   if (!resposta.ok || corpo.ok !== true) {
-    //     throw new Error(`Telegram recusou (HTTP ${resposta.status}): ${corpo.description ?? 'sem descrição'}`);
-    //   }
-    //   return;
-    //
-    // Regras do contrato: em caso de falha, lance (a promise rejeita); não retorne false e não capture
-    // o erro só para logar: o processador já faz isso e grava o erro no banco. Retentativa e cooldown
-    // também não são responsabilidade do notificador.
-    throw new NaoImplementadoError(`TelegramNotificador ainda não implementado (mensagem: ${JSON.stringify(texto)})`);
+    let resposta: Response;
+    try {
+      resposta = await fetch(`https://api.telegram.org/bot${this.#token}/sendMessage`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ chat_id: this.chatId, text: texto }),
+        // Obrigatório: sem timeout, uma rede travada segura a fila de notificações.
+        signal: AbortSignal.timeout(this.timeoutMs),
+      });
+    } catch (erro) {
+      // NÃO repasse a mensagem nem a causa do erro original: elas podem conter a URL, e a URL
+      // contém o TOKEN. Só o nome do erro (ex.: TimeoutError, TypeError) é seguro.
+      const nome = erro instanceof Error ? erro.name : 'erro desconhecido';
+      throw new Error(`Falha ao enviar ao Telegram: ${nome}`);
+    }
+
+    const corpo = (await resposta.json().catch(() => ({}))) as { ok?: boolean; description?: string };
+    if (!resposta.ok || corpo.ok !== true) {
+      const descricao = (corpo.description ?? 'sem descrição').slice(0, MAX_DESCRICAO);
+      throw new Error(`Telegram recusou (HTTP ${resposta.status}): ${descricao}`);
+    }
   }
 }
